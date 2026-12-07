@@ -9,17 +9,28 @@ permissions:
   contents: read
 jobs:
   compile:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Select Xcode 26
+        run: |
+          set -euo pipefail
+          app="$(find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' | sort -V | tail -n 1)"
+          test -n "$app"
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
       - name: Prepare native runtimes
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           brew install cmake ninja xcodegen || true
+          command -v cmake
+          command -v ninja
+          command -v xcodegen
           bash mobile/native/ios/build.sh ios
           xcodegen generate --spec mobile/ios/VoiceStudio/project.yml
       - name: Compile iOS without signing
