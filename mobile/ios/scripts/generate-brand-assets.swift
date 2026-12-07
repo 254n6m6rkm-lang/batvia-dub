@@ -32,7 +32,27 @@ func png(_ size: Int, at url: URL, background: String? = nil) throws {
         context.fill(bounds)
     }
     context.interpolationQuality = .high
-    context.draw(logo, in: bounds)
+    // Batvia waveform: original artwork generated locally; no external asset.
+    let scale = CGFloat(size) / 1024
+    context.saveGState()
+    context.scaleBy(x: scale, y: scale)
+    if background != nil {
+        context.setFillColor(red: 0.055, green: 0.065, blue: 0.095, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
+    }
+    context.setStrokeColor(red: 0.89, green: 0.75, blue: 0.43, alpha: 1)
+    context.setLineWidth(32)
+    context.strokeEllipse(in: CGRect(x: 154, y: 154, width: 716, height: 716))
+    context.setLineWidth(50)
+    context.setLineCap(.round)
+    let heights: [CGFloat] = [100, 210, 350, 480, 350, 210, 100]
+    for (i, h) in heights.enumerated() {
+        let x = 278 + CGFloat(i) * 78
+        context.move(to: CGPoint(x: x, y: 512 - h / 2))
+        context.addLine(to: CGPoint(x: x, y: 512 + h / 2))
+    }
+    context.strokePath()
+    context.restoreGState()
     let image = context.makeImage()!
     // Catch empty/flat renders before they can become a launcher icon.
     let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
@@ -51,6 +71,10 @@ if FileManager.default.fileExists(atPath: icons.path) { try FileManager.default.
 let launch = output.appendingPathComponent("LaunchLogo.imageset")
 try json(["info": info, "images": (1...3).map { ["filename": "logo-\($0)x.png", "idiom": "universal", "scale": "\($0)x"] }], at: launch)
 for scale in 1...3 { try png(128 * scale, at: launch.appendingPathComponent("logo-\(scale)x.png")) }
+// The generated universal icon must use the existing catalog path, not a second AppIcon set.
+let iconPath = output.deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("VoiceStudio/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
+try png(1024, at: iconPath, background: "#0e1118ff")
 let canvas: [[String: Any]] = ["light", "dark"].map { appearance in
     let c = components(colors[appearance]!["canvas"]!)
     var value: [String: Any] = ["idiom": "universal", "color": ["color-space": "srgb", "components": ["red": String(c[0]), "green": String(c[1]), "blue": String(c[2]), "alpha": String(c[3])]]]
