@@ -25,8 +25,8 @@ jobs:
   testflight:
     if: github.ref == 'refs/heads/main'
     # App Store Connect only accepts builds from the current iOS SDK (Xcode 26+).
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-15-intel
+    timeout-minutes: 120
     # Holds the App Store Connect secrets; restrict it to `main` in repository settings.
     environment: app-store-connect
     env:
@@ -50,13 +50,22 @@ jobs:
             test -n "${!name}" || { echo "Missing $name; see docs/mobile.md → TestFlight"; exit 1; }
           done
 
+      - name: Select Xcode 26
+        run: |
+          set -euo pipefail
+          app="$(find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' | sort -V | tail -n 1)"
+          test -n "$app"
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
       # iOS xcframeworks for the pinned on-device runtimes (sherpa-onnx, onnxruntime,
       # llama.cpp, omnivoice.cpp); needs Xcode, so it only runs here.
       - name: Cache native runtimes
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: mobile/native/ios/build
-          key: ios-native-${{ hashFiles('mobile/native/pins.json', 'mobile/native/ios/**', '!mobile/native/ios/build/**') }}
+          key: ios-native-${{ runner.arch }}-${{ hashFiles('mobile/native/pins.json', 'mobile/native/ios/**', '!mobile/native/ios/build/**') }}
 
       - name: Build native runtimes
         env:
