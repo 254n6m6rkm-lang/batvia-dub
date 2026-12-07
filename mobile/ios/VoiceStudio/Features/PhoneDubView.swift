@@ -14,7 +14,7 @@ struct PhoneDubView: View {
     var connect = false
     @State private var source: SelectedMedia?
     @State private var importing = false
-    @State private var targets = Set<String>()
+    @State private var targets: Set<String> = ["tr"]
     @State private var languages = false
     @State private var voice = ""
     @State private var consent = false

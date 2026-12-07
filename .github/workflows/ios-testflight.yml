@@ -2,7 +2,7 @@
 # key and uploads it to TestFlight. Owner-dispatched from `main` only; nothing is
 # submitted for App Store review (see docs/mobile.md → TestFlight).
 
-name: iOS TestFlight
+name: Batvia Dub - iOS TestFlight
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ on:
         description: TestFlight audience (external builds need Beta App Review)
         type: choice
         required: true
-        default: internal
+        default: external
         options: [internal, external]
 
 permissions:
@@ -134,7 +134,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          TESTFLIGHT_AUDIENCE: ${{ inputs.audience || 'internal' }}
+          TESTFLIGHT_AUDIENCE: ${{ inputs.audience || 'external' }}
         run: |
           case "$TESTFLIGHT_AUDIENCE" in
             internal) testflight_internal_only=true ;;

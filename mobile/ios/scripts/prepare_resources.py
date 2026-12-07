@@ -181,6 +181,7 @@ def prepare(output, info):
         localized.mkdir(exist_ok=True)
         # JSON string syntax provides the escaping required by .strings files.
         descriptions = {field: "\n".join(lookup(locale, key) or lookup(english, key) for key in keys) for field, keys in permissions.items()}
+        descriptions["CFBundleDisplayName"] = "Batvia Dub"
         lines = [f'{json.dumps(k)} = {json.dumps(v, ensure_ascii=True)};' for k, v in descriptions.items()]
         (localized / "InfoPlist.strings").write_text("\n".join(lines) + "\n", encoding="utf-8")
     version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
@@ -193,6 +194,7 @@ def prepare(output, info):
     data["CFBundleLocalizations"] = sorted(path.stem for path in source.glob("*.json"))
     for field, keys in permissions.items():
         data[field] = "\n".join(lookup(english, key) for key in keys)
+    data["CFBundleDisplayName"] = "Batvia Dub"
     info.parent.mkdir(parents=True, exist_ok=True)
     info.write_bytes(plistlib.dumps(data))
 

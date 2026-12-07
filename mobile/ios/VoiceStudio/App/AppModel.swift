@@ -54,7 +54,7 @@ import BackgroundTasks
         hostState = HostState(dub: DubWorkflow())
         consentAnswered = d.bool(forKey: "consentAnswered")
         analytics = d.bool(forKey: "analytics"); notifications = d.bool(forKey: "notifications")
-        language = d.string(forKey: "language") ?? ""
+        language = d.string(forKey: "language") ?? "tr"
         theme = d.data(forKey: "theme").flatMap { try? JSONDecoder().decode(ThemePreferences.self, from: $0) } ?? ThemePreferences()
         connection.onHostChange = { [weak self] host in
             guard let self else { return }

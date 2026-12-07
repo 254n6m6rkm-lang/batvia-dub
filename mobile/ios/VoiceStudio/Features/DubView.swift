@@ -27,7 +27,7 @@ struct ComputerDubView: View {
     @State private var importing = false
     @State private var selectedFile: SelectedMedia?
     @State private var sourceURL = ""
-    @State private var selected = Set<String>()
+    @State private var selected: Set<String> = ["tr"]
     @State private var profile = DubVoiceChoice.unselected
     @State private var selectingLanguages = false
     @State private var shared: SharedFile?

@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 @MainActor enum BackgroundMonitor {
     static weak var model: AppModel?
-    static let identifier = "com.voicestudio.mobile.dub-monitor"
+    static let identifier = "com.batvia.dub.monitor"
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
             let boxed = ScheduledTask(task)

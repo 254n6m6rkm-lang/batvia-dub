@@ -6,13 +6,13 @@
 	<string>$(VS_APP_GROUP_IDENTIFIER)</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.voicestudio.mobile.dub-monitor</string>
-		<string>sh.voicestudio.mobile.processing.*</string>
+		<string>com.batvia.dub.monitor</string>
+		<string>com.batvia.dub.processing.*</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>VoiceStudio</string>
+	<string>Batvia Dub</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
