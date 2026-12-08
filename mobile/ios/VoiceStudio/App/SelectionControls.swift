@@ -182,8 +182,17 @@ struct LanguageSelectionSheet: View {
             List {
                 SearchField(prompt: model.t("common.search"), text: $query)
                     .listRowBackground(theme.color("surfaceOverlay"))
-                let matches = model.languages.search(query, includeAuto: false)
-                    .filter { includesUnavailable || $0.code != nil }
+                let matches = model.languages.languages.filter { language in
+                    guard !language.automatic, includesUnavailable || language.code != nil else { return false }
+                    let local = model.batviaLanguageName(language.code, fallback: language.name)
+                    let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return needle.isEmpty || [language.name, local, language.code ?? ""].contains {
+                        $0.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                    }
+                }.sorted {
+                    model.batviaLanguageName($0.code, fallback: $0.name)
+                        .localizedStandardCompare(model.batviaLanguageName($1.code, fallback: $1.name)) == .orderedAscending
+                }
                 if matches.isEmpty { SearchEmptyState(query: query) }
                 ForEach(matches) { language in
                     let selected = language.code.map { draft.contains($0) } ?? false
@@ -194,7 +203,7 @@ struct LanguageSelectionSheet: View {
                     } label: {
                         HStack(spacing: VSTokens.spacingGap) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(language.name)
+                                Text(model.batviaLanguageName(language.code, fallback: language.name))
                                 if language.code == nil {
                                     Text(model.t("mobile.dub.language_unavailable"))
                                         .font(.caption).foregroundStyle(theme.color("textMuted"))
@@ -205,17 +214,17 @@ struct LanguageSelectionSheet: View {
                                 .foregroundStyle(theme.color("messageAction")).accessibilityHidden(true)
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(language.code == nil)
-                    .accessibilityLabel(language.name)
+                    .accessibilityLabel(model.batviaLanguageName(language.code, fallback: language.name))
                     .accessibilityValue(model.t(selected ? "mobile.ios.selected" : "mobile.ios.not_selected"))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .listRowBackground(theme.color("surface"))
                 }
-            }.scrollContentBackground(.hidden).background(theme.color("surfaceOverlay"))
+            }.listStyle(.plain).scrollContentBackground(.hidden).background(theme.color("surfaceOverlay"))
             .keyboardAccessible()
             .navigationTitle(model.t("mobile.dub.target_languages")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(model.t("common.cancel")) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button(model.t("common.confirm")) { confirm(draft); dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(model.t("common.confirm")) { Keyboard.dismiss(); confirm(draft); dismiss() }.disabled(draft.isEmpty) }
             }
         }.presentationDetents([.large]).presentationDragIndicator(.visible)
     }

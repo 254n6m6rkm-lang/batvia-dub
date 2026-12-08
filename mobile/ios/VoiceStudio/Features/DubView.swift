@@ -25,6 +25,8 @@ struct ComputerDubView: View {
     @Environment(\.vsTheme) private var theme
     @State private var upload = BackgroundUpload.shared
     @State private var importing = false
+    @State private var sourceChooser = false
+    @State private var galleryLoading = false
     @State private var selectedFile: SelectedMedia?
     @State private var sourceURL = ""
     @State private var selected: Set<String> = ["tr"]
@@ -39,14 +41,15 @@ struct ComputerDubView: View {
         Page {
             if model.connection.client == nil { NavigationLink(model.t("mobile.settings.connection")) { ConnectView() } }
             if let selectedFile { DubFileCard(name: selectedFile.name) { self.selectedFile = nil } }
-            else { DubSourceButton { importing = true } }
+            else { DubSourceButton { sourceChooser = true }.disabled(galleryLoading) }
+            if galleryLoading { ProgressView() }
             HStack(spacing: VSTokens.spacingGap) {
                 Image(systemName: "link").foregroundStyle(theme.color("iconMuted")).accessibilityHidden(true)
                 TextField(model.t("mobile.dub.paste_url"), text: $sourceURL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("dub.source_url")
             }
             DubTiles {
                 Button { selectingLanguages = true } label: {
-                    TileLabel(icon: "globe", label: model.t("mobile.dub.target_languages"), value: {let names = languages.filter { selected.contains($0.code) }.map(\.name); return names.isEmpty ? model.t("mobile.android.choose") : ListFormatter.localizedString(byJoining: names)}())
+                    TileLabel(icon: "globe", label: model.t("mobile.dub.target_languages"), value: {let names = languages.filter { selected.contains($0.code) }.map { model.batviaLanguageName($0.code, fallback: $0.name) }; return names.isEmpty ? model.t("mobile.android.choose") : ListFormatter.localizedString(byJoining: names)}())
                 }.studioButton(.tertiary).accessibilityIdentifier("dub.languages")
                 VoicePicker(selection: $profile, dubbing: true, tile: true)
             }
@@ -102,7 +105,10 @@ struct ComputerDubView: View {
         .navigationTitle(model.t("mobile.tabs.dub")).navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             DubStartButton(busy: upload.pending != nil || model.dub.monitoring) { Task { await start() } }
-                .disabled(model.connection.client == nil || profile == DubVoiceChoice.unselected || model.busy || upload.pending != nil || selected.isEmpty || (selectedFile == nil && sourceURL.isEmpty) || model.dub.monitoring)
+                .disabled(model.connection.client == nil || profile == DubVoiceChoice.unselected || model.busy || upload.pending != nil || selected.isEmpty || (selectedFile == nil && sourceURL.isEmpty) || model.dub.monitoring || galleryLoading)
+        }
+        .batviaMediaSource(presented: $sourceChooser, loading: $galleryLoading, openFiles: { importing = true }) { picked in
+            selectedFile = picked.first; sourceURL = ""
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.movie, .audio]) { result in
             switch result { case .success(let url): selectedFile = SelectedMedia(url: url); sourceURL = ""; case .failure: model.error = ClientError("mobile.errors.file") }

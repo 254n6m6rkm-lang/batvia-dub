@@ -20,9 +20,14 @@ private struct KeyboardAccessible: ViewModifier {
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button(model.t("mobile.keyboard.done")) { Keyboard.dismiss() }
-                        .studioButton(.tertiary)
-                        .accessibilityIdentifier("keyboard.done")
+                    Button { Keyboard.dismiss() } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.body.weight(.medium))
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(model.t("mobile.keyboard.done"))
+                    .accessibilityIdentifier("keyboard.done")
                 }
             }
     }

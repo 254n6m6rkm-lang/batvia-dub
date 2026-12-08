@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/batvia-ios-check.yml'
+      - 'mobile/ios/**'
+      - 'mobile/contract/**'
 permissions:
   contents: read
 jobs:

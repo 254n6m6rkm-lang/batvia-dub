@@ -14,6 +14,8 @@ struct PhoneDubView: View {
     var connect = false
     @State private var source: SelectedMedia?
     @State private var importing = false
+    @State private var sourceChooser = false
+    @State private var galleryLoading = false
     @State private var targets: Set<String> = ["tr"]
     @State private var languages = false
     @State private var voice = ""
@@ -33,22 +35,30 @@ struct PhoneDubView: View {
     @State private var copying = false
     @State private var reporting: ContentReportSubject?
     private var choices: [DubLanguage] { model.languages.dubOptions }
-    private var ready: Bool { model.phone.dubReady && !connect }
+    private var safeModels: Bool {
+        let models = model.phone.dubModels
+        return models.count == 3 && models.allSatisfy { $0.fits() }
+    }
+    private var supportedTargets: Bool {
+        let models = model.phone.dubModels.filter { $0.capability == .translate || $0.capability == .clone }
+        return models.count == 2 && !targets.isEmpty && targets.allSatisfy { code in models.allSatisfy { $0.languages.contains(code) } }
+    }
+    private var ready: Bool { model.phone.dubReady && safeModels && supportedTargets && !connect }
     var body: some View {
         Page {
             if projectID == nil && !libraryOnly {
                 if connect { NavigationLink(model.t("mobile.simple.reconnect")) { ConnectView() } }
                 Group {
                     if batchMode {
-                        DubSourceButton { importing = true }
+                        DubSourceButton { sourceChooser = true }
                         ForEach(batchSources,id: \.url) { item in DubFileCard(name: item.name) { batchSources.removeAll { $0.url == item.url } } }
                     }
                     else if let source { DubFileCard(name: source.name) { self.source = nil } }
-                    else { DubSourceButton { importing = true } }
-                }.disabled(copying)
+                    else { DubSourceButton { sourceChooser = true } }
+                }.disabled(copying || galleryLoading || model.phone.activeDub != nil)
                 DubTiles {
                     Button { languages = true } label: {
-                        TileLabel(icon: "globe", label: model.t("mobile.dub.target_languages"), value: {let names = choices.filter { targets.contains($0.code) }.map(\.name); return names.isEmpty ? model.t("mobile.android.choose") : ListFormatter.localizedString(byJoining: names)}())
+                        TileLabel(icon: "globe", label: model.t("mobile.dub.target_languages"), value: {let names = choices.filter { targets.contains($0.code) }.map { model.batviaLanguageName($0.code, fallback: $0.name) }; return names.isEmpty ? model.t("mobile.android.choose") : ListFormatter.localizedString(byJoining: names)}())
                     }.studioButton(.tertiary).accessibilityIdentifier("dub.languages")
                     ChoicePicker(label: model.t("mobile.speak.voice"), selection: $voice, options: [SelectionOption(id: "", title: model.t("mobile.simple.reference"))] + model.phone.voices.map { SelectionOption(id: $0.id.uuidString, title: $0.name) }, icon: "person.wave.2", tile: true)
                 }
@@ -62,8 +72,23 @@ struct PhoneDubView: View {
                 } label: { Label(model.t("mobile.simple.more"), systemImage: "slider.horizontal.3") }
                     .padding(.horizontal, Theme.compactInset)
                     .disabled(copying || model.phone.activeDub != nil)
-                if !ready { LocalDownloadPrompt(items: model.phone.dubModels, feature: "mobile.tabs.dub", compact: true) }
-                if copying { ProgressView().accessibilityLabel(model.t("mobile.ios.progress")) }
+                if !safeModels || !supportedTargets {
+                    Card {
+                        Label(model.batviaText("Model uyumsuzluğu", "Model compatibility"), systemImage: "exclamationmark.triangle")
+                            .font(.headline)
+                        if !safeModels {
+                            Text(model.batviaText("Seçilen modeller cihazınızın bellek sınırını aşıyor. Çökme riskini azaltmak için bu işlem engellendi.", "Selected models exceed this device's memory requirements. Processing is blocked to reduce crash risk."))
+                                .font(.subheadline)
+                        }
+                        if !supportedTargets {
+                            Text(model.batviaText("Seçilen ses klonlama veya çeviri modeli hedef dili desteklemiyor. Uyumlu bir dil/model seçin.", "The selected cloning or translation model does not support the target language. Choose a compatible language or model."))
+                                .font(.subheadline)
+                        }
+                    }
+                } else if !ready {
+                    LocalDownloadPrompt(items: model.phone.dubModels, feature: "mobile.tabs.dub", compact: true)
+                }
+                if copying || galleryLoading { ProgressView().accessibilityLabel(model.t("mobile.ios.progress")) }
             }
             if !records.isEmpty || libraryOnly || projectID != nil {
                 Text(model.t("mobile.dub.history")).font(.headline)
@@ -103,9 +128,13 @@ struct PhoneDubView: View {
         .navigationTitle(projectID != nil ? (records.first?.request.title ?? model.t("projects.title")) : model.t(libraryOnly ? "projects.title" : batchMode ? "batch.title" : "mobile.tabs.dub")).navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if projectID == nil && !libraryOnly {
-                DubStartButton(busy: copying || model.phone.activeDub != nil, action: start)
-                    .disabled(!ready || !consent || (batchMode ? batchSources.isEmpty : source == nil) || targets.isEmpty || model.busy || copying || model.phone.activeDub != nil)
+                DubStartButton(busy: copying || galleryLoading || model.phone.activeDub != nil, action: start)
+                    .disabled(!ready || !consent || (batchMode ? batchSources.isEmpty : source == nil) || targets.isEmpty || model.busy || copying || galleryLoading || model.phone.activeDub != nil)
             }
+        }
+        .batviaMediaSource(presented: $sourceChooser, loading: $galleryLoading, multiple: batchMode, openFiles: { importing = true }) { picked in
+            if batchMode { batchSources += picked.filter { item in !batchSources.contains { $0.url == item.url } } }
+            else { source = picked.first }
         }
         .fileImporter(isPresented: $importing,allowedContentTypes: [.movie,.audio],allowsMultipleSelection: batchMode) { result in
             switch result {
@@ -133,7 +162,7 @@ struct PhoneDubView: View {
     }
     private func start() {
         let sources = batchMode ? batchSources : source.map { [$0] } ?? []
-        guard !sources.isEmpty else { return }
+        guard !sources.isEmpty, ready, !galleryLoading else { return }
         let selectedModels = model.phone.dubModels, selectedTargets = choices.filter { targets.contains($0.code) }.map { PhoneDubTarget(code: $0.code,name: $0.name) }
         let chosenVoice = model.phone.voices.first { $0.id.uuidString == voice }, exportAudio = audioOnly
         copying = true

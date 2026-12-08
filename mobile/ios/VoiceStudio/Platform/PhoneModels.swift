@@ -353,6 +353,11 @@ final class WifiState: @unchecked Sendable {
         PhoneJobs.shared.start(id: job,title: L10n().t("mobile.tabs.dub"),cpuFallbackSupported: NativeLocalEngine.cpuFallbackAvailable(models: selected)) { progress in
             let request = try await dubStore.request(id)
             let pinned = selected.filter { request.modelPins[$0.id] != nil }
+            let languageModels = pinned.filter { $0.capability == .translate || $0.capability == .clone }
+            guard pinned.count == 3, pinned.allSatisfy({ $0.fits() }), languageModels.count == 2,
+                  request.targets.allSatisfy({ target in languageModels.allSatisfy { $0.languages.contains(target.code) } }) else {
+                throw ClientError("mobile.local.model_incompatible")
+            }
             let pipeline = PhoneDubPipeline(store: dubStore,engine: engine,authorize: {
                 for item in pinned { try await store.checkPermission(item) }
             })
