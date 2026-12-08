@@ -22,7 +22,8 @@ import urllib.request
 ROOT = Path(os.environ["RUNNER_TEMP"])
 TEAM = os.environ["TEAM_ID"]
 GROUP = "group.com.batvia.dub"
-BUNDLES = ("com.batvia.dub", "com.batvia.dub.shareextension", "com.batvia.dub.workspacewidget")
+CLOUD = os.environ.get("BATVIA_CLOUD_BUILD") == "1"
+BUNDLES = ("com.batvia.dub",) if CLOUD else ("com.batvia.dub", "com.batvia.dub.shareextension", "com.batvia.dub.workspacewidget")
 API = "https://api.appstoreconnect.apple.com"
 GPU = "com.apple.developer.background-tasks.continued-processing.gpu"
 
@@ -135,7 +136,7 @@ def valid(profile, bundle, fingerprint):
             and not ent.get("get-task-allow", False)
             and not profile.get("ProvisionedDevices")
             and not profile.get("ProvisionsAllDevices", False)
-            and (bundle == BUNDLES[2] or GROUP in ent.get("com.apple.security.application-groups", []))
+            and (bundle.endswith(".workspacewidget") or GROUP in ent.get("com.apple.security.application-groups", []))
             and any(hashlib.sha1(cert).hexdigest().upper() == fingerprint for cert in profile.get("DeveloperCertificates", [])))
 
 
@@ -152,7 +153,7 @@ def main():
         raise RuntimeError("Installed certificate not uniquely found under this Apple API key")
     cert_id = matches[0]
     profiles = {}
-    project = Path("mobile/ios/VoiceStudio/project.yml")
+    project = Path("mobile/ios/BatviaCloudApp/project.yml" if CLOUD else "mobile/ios/VoiceStudio/project.yml")
     config = project.read_text()
     dest = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
     dest.mkdir(parents=True, exist_ok=True)
@@ -193,7 +194,7 @@ def main():
         if config.count(marker) != 1:
             raise RuntimeError("Unexpected XcodeGen target layout")
         config = config.replace(marker, marker + f"        CODE_SIGN_STYLE: Manual\n        CODE_SIGN_IDENTITY: Apple Distribution\n        PROVISIONING_PROFILE_SPECIFIER: '{uuid}'\n")
-        if bundle == BUNDLES[0] and not selected["Entitlements"].get(GPU):
+        if not CLOUD and bundle == BUNDLES[0] and not selected["Entitlements"].get(GPU):
             # Keep normal foreground processing. Optional background GPU requires
             # Apple's entitlement; the existing scheduler handles denied grants.
             file = Path("mobile/ios/VoiceStudio/VoiceStudio.entitlements")
