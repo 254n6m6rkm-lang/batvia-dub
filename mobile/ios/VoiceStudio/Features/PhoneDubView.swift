@@ -48,6 +48,26 @@ struct PhoneDubView: View {
         Page {
             if projectID == nil && !libraryOnly {
                 if connect { NavigationLink(model.t("mobile.simple.reconnect")) { ConnectView() } }
+                if #available(iOS 18.0, *), !batchMode {
+                    NavigationLink {
+                        BatviaLightDubView(initialSource: source)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "bolt.shield.fill").font(.title2)
+                                .foregroundStyle(theme.color("messageAction"))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(model.batviaText("Hafif dublaj", "Lightweight dubbing")).font(.headline)
+                                Text(model.batviaText("Düşük RAM • Hazır Türkçe ses", "Low RAM • Standard translated voice"))
+                                    .font(.caption).foregroundStyle(theme.color("textMuted"))
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").foregroundStyle(theme.color("iconMuted"))
+                        }
+                        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(theme.color("surface"), in: RoundedRectangle(cornerRadius: 16))
+                    }.buttonStyle(.plain)
+                    .disabled(copying || galleryLoading || model.phone.activeDub != nil || model.busy)
+                }
                 Group {
                     if batchMode {
                         DubSourceButton { sourceChooser = true }
