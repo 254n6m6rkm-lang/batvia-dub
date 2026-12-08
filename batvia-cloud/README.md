@@ -1,0 +1,14 @@
+# Batvia Cloud
+Single-owner, Turkish ↔ English GPU dubbing with Faster Whisper, Argos Translate and Chatterbox multilingual zero-shot cloning. The caller must own or have permission to reproduce the speaker's voice. Only single-speaker source videos are supported; the original audio track is replaced, not separated into music and dialogue. No identical-voice guarantee.
+
+## Run
+Build the Dockerfile and deploy on an NVIDIA GPU (recommend starting with 16–24 GB VRAM), a dedicated persistent /data volume, and HTTPS reverse proxy. Set BATVIA_API_TOKEN to a random secret of at least 32 characters, e.g. openssl rand -hex 32. Never commit credentials. Expose port 8000 via HTTPS; configure proxy body limit >= 200 MB and upload timeout. Use one Uvicorn worker. Models warm on startup; /v1/status (Bearer token) reports readiness. /health only verifies the HTTP process. Set device=cpu only for functional debugging. Run end-to-end CUDA smoke tests before opening the service to users. No account or GPU has been provisioned by this commit.
+
+## Phone relay
+Configure Twilio Account SID, auth token, voice-capable caller number, destination allowlist and exact public HTTPS origin. Confirm destination permissions and rates. A dial requires explicit operator action, the recipient presses 1 to agree before any speech recognition, then speakers alternate. Caller speech is translated and cloned from the current clip; recipient speech is recognized by Twilio and translated into text for the iPhone's standard voice. This is push-to-talk/turn-based, not full duplex. It does not intercept existing carrier calls. Maximum 5 minutes, 20 outgoing turns, one active call or video job. A call may incur charges. Never use as an emergency line. Twilio receives speech when the recipient agrees; review provider data-retention terms. Only allowed numbers can be dialed.
+
+## Limits and privacy
+200 MB / 5 min video, no model downloads on iPhone, one inference worker, bearer auth, random per-call audio capability, signature-checked Twilio webhooks. Files are stored temporarily; finished jobs and calls are reaped after one hour, incomplete jobs are removed on restart. Results should be downloaded before expiry. No multi-tenant billing or account isolation; use for one owner only. Add a proper account, rate limits, secure TLS proxy, retention and monitoring before public rollout. Do not expose the upstream desktop API through a tunnel.
+
+## Release gate
+Check Turkish→English and English→Turkish on authorized real voice samples, no-speech and malformed media, cancel/retry, low storage, interrupted upload, GPU OOM, iPhone memory and background behavior. Run real consent/decline and hangup calls to an approved number; verify translation accuracy and latency. Review model and provider terms and privacy disclosures before App Store submission.
