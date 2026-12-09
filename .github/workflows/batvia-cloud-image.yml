@@ -11,6 +11,7 @@ permissions:
   packages: write
 jobs:
   image:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -18,7 +19,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Build GPU service
-        run: docker build --platform linux/amd64 -t batvia-cloud:check batvia-cloud
+        run: |
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${{ github.sha }}" \
+            -t batvia-cloud:check batvia-cloud
       - name: Check installed dependencies and import
         run: |
           docker run --rm --entrypoint python batvia-cloud:check -m pip check
@@ -29,9 +34,10 @@ jobs:
         run: |
           set -euo pipefail
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          image="ghcr.io/${{ github.repository_owner }}/batvia-cloud"
+          image="ghcr.io/${{ github.repository_owner }}/batvia-dub-cloud"
           docker tag batvia-cloud:check "$image:${{ github.sha }}"
           docker tag batvia-cloud:check "$image:latest"
           docker push "$image:${{ github.sha }}"
           docker push "$image:latest"
+          docker manifest inspect "$image:${{ github.sha }}" >/dev/null
           docker logout ghcr.io
