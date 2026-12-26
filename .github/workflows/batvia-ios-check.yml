@@ -2,7 +2,14 @@ name: Batvia Dub - iOS build check
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'batvia/ios-light-studio']
+    branches: [main]
+    paths:
+      - '.github/workflows/batvia-ios-check.yml'
+      - 'mobile/ios/BatviaCloudApp/**'
+      - 'mobile/ios/scripts/batvia_distribution.py'
+      - 'batvia-cloud/**'
+  pull_request:
+    branches: [main]
     paths:
       - '.github/workflows/batvia-ios-check.yml'
       - 'mobile/ios/BatviaCloudApp/**'
