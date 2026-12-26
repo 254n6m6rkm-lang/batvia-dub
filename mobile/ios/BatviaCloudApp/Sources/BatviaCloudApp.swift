@@ -95,6 +95,7 @@ struct CloudClient: Sendable {
     }
     func status() async throws -> CloudStatus { try await json(request("/v1/status"), as: CloudStatus.self) }
     func submit(_ file: URL, source: String, target: String) async throws -> DubJob {
+        try await VideoLimits.inspect(file, copying: false)
         let req = try request("/v1/dubs", method: "POST", query: [
             .init(name:"source",value:source), .init(name:"target",value:target), .init(name:"consent",value:"true")
         ])
@@ -111,12 +112,14 @@ struct CloudClient: Sendable {
     }
     func job(_ id: String) async throws -> DubJob { try await json(request("/v1/dubs/\(id)"),as:DubJob.self) }
     func download(_ id: String) async throws -> URL {
+        try VideoLimits.checkSpace(for: 200 * 1024 * 1024)
         let (temp,response) = try await Self.session.download(for: request("/v1/dubs/\(id)/result"))
         try validate(response)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("BatviaOutput-\(UUID().uuidString)",isDirectory:true)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         let file = dir.appendingPathComponent("Batvia-Dub.mp4")
-        try FileManager.default.moveItem(at:temp,to:file)
+        do { try FileManager.default.moveItem(at:temp,to:file) }
+        catch { try? FileManager.default.removeItem(at:dir); throw error }
         return file
     }
     func cancel(_ id: String) async throws {
@@ -190,6 +193,7 @@ struct GalleryMovie: Transferable, Sendable {
     let url:URL
     static var transferRepresentation:some TransferRepresentation {
         FileRepresentation(contentType:.movie) { item in SentTransferredFile(item.url) } importing: { received in
+            try await VideoLimits.inspect(received.file, copying: true)
             let folder=FileManager.default.temporaryDirectory.appendingPathComponent("BatviaInput-\(UUID().uuidString)",isDirectory:true)
             try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
             let ext=received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension
@@ -316,7 +320,7 @@ private struct MovieDubScreen:View {
                             VStack(spacing:12) {
                                 Image(systemName:"photo.on.rectangle.angled").font(.system(size:40)).foregroundStyle(gold)
                                 Text("Galeriden video seç").font(.headline)
-                                Text("MOV veya MP4 • 5 dakikaya kadar").font(.caption).foregroundStyle(.secondary)
+                                Text("Sesli MOV veya MP4 • 1–300 sn • 200 MiB").font(.caption).foregroundStyle(.secondary)
                             }.frame(maxWidth:.infinity,minHeight:150)
                         }.buttonStyle(.plain).disabled(loading || running)
                         Button("Dosyalardan seç",systemImage:"folder") { files=true }.disabled(loading || running)
@@ -332,13 +336,15 @@ private struct MovieDubScreen:View {
                     Text("Tek konuşmacılı video. Sonuçta orijinal ses izi değiştirilir. Ses benzerliği kaynağın kalitesine bağlıdır.").font(.caption).foregroundStyle(.secondary)
                     Toggle("Sesin kullanılmasına izin var",isOn:$consent).tint(gold)
                 }.disabled(running)
-                if running || job != nil {
+                if running || job != nil || !savedID.isEmpty {
                     Panel {
-                        Text(job?.message ?? "Video sunucuya yükleniyor…").font(.headline)
+                        Text(job?.message ?? (savedID.isEmpty ? "Video hazırlanıyor ve yükleniyor…" : "Kayıtlı işlem")).font(.headline)
                         if let job { ProgressView(value:Double(job.progress),total:100).tint(gold) }
                         else { ProgressView() }
                         if running {
                             Button("İptal et",role:.destructive) { cancel() }
+                        } else if job == nil, !savedID.isEmpty {
+                            Button("İşleme yeniden bağlan") { resume(savedID) }
                         } else if let job, !job.terminal {
                             Button("İşleme yeniden bağlan") { resume(job.id) }
                         } else if let job, job.state=="done",result==nil {
@@ -346,9 +352,9 @@ private struct MovieDubScreen:View {
                         }
                     }
                 }
-                if let result {
+                if let result, !running {
                     Panel {
-                        Label("Dublaj hazır",systemImage:"checkmark.circle.fill").foregroundStyle(gold).font(.headline)
+                        Label("Son tamamlanan dublaj",systemImage:"checkmark.circle.fill").foregroundStyle(gold).font(.headline)
                         Button("Videoyu izle",systemImage:"play.circle") { playing=true }
                         ShareLink(item:result) { Label("Paylaş / Fotoğraflara kaydet",systemImage:"square.and.arrow.up") }
                     }
@@ -359,7 +365,7 @@ private struct MovieDubScreen:View {
         }.navigationTitle("Dublaj").navigationBarTitleDisplayMode(.inline)
         .onChange(of:photo) { _,item in
             guard let item,!loading,!running else { return }
-            loading=true
+            loading=true; failure=""
             Task {
                 defer { loading=false; photo=nil }
                 do {
@@ -370,7 +376,16 @@ private struct MovieDubScreen:View {
         }
         .fileImporter(isPresented:$files,allowedContentTypes:[.movie]) { response in
             switch response {
-            case .success(let url): clearInput(); file=url; galleryOwned=false
+            case .success(let url):
+                guard !running, !loading else { return }
+                loading=true; failure=""
+                Task {
+                    defer { loading=false }
+                    do {
+                        try await VideoLimits.inspect(url, copying: false)
+                        clearInput(); file=url
+                    } catch { failure=error.localizedDescription }
+                }
             case .failure(let error): failure=error.localizedDescription
             }
         }
@@ -386,7 +401,7 @@ private struct MovieDubScreen:View {
     }
     private func start() {
         guard canStart,let file,let client=settings.client else { return }
-        running=true; failure=""; job=nil; result=nil
+        running=true; failure=""; job=nil
         let from=source,to=target
         work=Task {
             defer { running=false }
@@ -410,7 +425,11 @@ private struct MovieDubScreen:View {
         while !Task.isCancelled {
             let next=try await client.job(id); job=next
             if next.state=="done" {
-                result=try await client.download(id); savedID=""; return
+                let output = try await client.download(id)
+                if let previous = result {
+                    try? FileManager.default.removeItem(at: previous.deletingLastPathComponent())
+                }
+                result=output; savedID=""; return
             }
             if next.terminal { savedID=""; if next.state=="failed" { failure=next.message }; return }
             try await Task.sleep(for:.seconds(2))
@@ -611,11 +630,101 @@ private struct CallScreen:View {
         Task { do { try await client.hangup(id) } catch { failure=error.localizedDescription } }
     }
 }
+
+private enum VideoLimits {
+    static func checkSpace(for bytes: Int64) throws {
+        let volume = try FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+        if let free = volume.volumeAvailableCapacity, Int64(free) < bytes + 128 * 1024 * 1024 {
+            throw CloudFailure("Boş alan yetersiz. Yer açıp yeniden deneyin.")
+        }
+    }
+
+    static func inspect(_ url: URL, copying: Bool) async throws {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard info.isRegularFile == true, let size = info.fileSize, size > 0, size <= 200 * 1024 * 1024 else {
+            throw CloudFailure("Video okunamadı veya 200 MiB sınırını aşıyor.")
+        }
+        try checkSpace(for: copying ? Int64(size) : 0)
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration)
+        guard duration.seconds.isFinite, (1.0...300.0).contains(duration.seconds) else {
+            throw CloudFailure("1 saniye ile 5 dakika arasında bir video seçin.")
+        }
+        let video = try await asset.loadTracks(withMediaType: .video)
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        guard !video.isEmpty, !audio.isEmpty else { throw CloudFailure("Sesli bir video seçin.") }
+        try Task.checkCancellation()
+    }
+}
+
+private struct SpeechStudio: View {
+    @State private var script = ""
+    @State private var language = "tr"
+    @State private var rate = 0.48
+    @State private var speaker = AVSpeechSynthesizer()
+    @State private var issue = ""
+    @FocusState private var editing: Bool
+    @Environment(\.scenePhase) private var phase
+    private var clean: String { script.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Label("BATVIA DUB", systemImage: "waveform.circle.fill")
+                    .font(.headline).tracking(2).foregroundStyle(gold)
+                Panel {
+                    Text("Metin").font(.headline)
+                    TextField("Seslendirmek istediğin metni yaz…", text: $script, axis: .vertical)
+                        .lineLimit(5...10).focused($editing)
+                        .onChange(of: script) { _, value in
+                            if value.count > 1500 { script = String(value.prefix(1500)) }
+                        }
+                    HStack {
+                        Text("\(script.count) / 1500").font(.caption.monospacedDigit())
+                        Spacer()
+                        Button("Temizle") { stop(); script = ""; issue = "" }
+                    }
+                }
+                Panel {
+                    LanguageChoice(title: "Okuma dili", selection: $language)
+                    Divider()
+                    Text("Okuma hızı • \(Int((rate / 0.48 * 100).rounded()))%")
+                    Slider(value: $rate, in: 0.24...0.72, step: 0.024)
+                    Text("iPhone’un sistem sesi kullanılır. Metin Batvia sunucusuna gönderilmez. Bu modda çeviri ve ses klonlama yapılmaz.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if !issue.isEmpty { Text(issue).foregroundStyle(.orange) }
+                Action(title: "Seslendir", symbol: "play.fill", disabled: clean.isEmpty) { play() }
+                Button("Durdur", systemImage: "stop.fill") { stop() }.frame(maxWidth: .infinity)
+            }.padding(18)
+        }.navigationTitle("Seslendirme").scrollDismissesKeyboard(.interactively)
+        .onDisappear { stop() }
+        .onChange(of: phase) { _, value in if value == .background { stop() } }
+    }
+    private func stop() { speaker.stopSpeaking(at: .immediate) }
+    private func play() {
+        editing = false
+        stop()
+        issue = ""
+        guard let voice = AVSpeechSynthesisVoice(language: language == "tr" ? "tr-TR" : "en-US") else {
+            issue = "Bu dil için iPhone ayarlarından bir ses indirin."
+            return
+        }
+        let line = AVSpeechUtterance(string: clean)
+        line.voice = voice
+        line.rate = Float(rate)
+        speaker.speak(line)
+    }
+}
+
 @main struct BatviaCloudApp:App {
     @StateObject private var settings=CloudSettings()
     var body:some Scene {
         WindowGroup {
             TabView {
+                NavigationStack { SpeechStudio() }.tabItem { Label("Seslendir",systemImage:"waveform") }
                 NavigationStack { MovieDubScreen() }.tabItem { Label("Dublaj",systemImage:"film") }
                 NavigationStack { CallScreen() }.tabItem { Label("Aramalar",systemImage:"phone") }
                 NavigationStack { SettingsScreen() }.tabItem { Label("Ayarlar",systemImage:"gearshape") }
